@@ -6,14 +6,17 @@ import io
 # --- App Title and Description ---
 st.set_page_config(page_title="Inventory Pivot Table Generator", layout="wide")
 st.title("📦 Inventory Pivot Table Generator")
-st.write("Upload your inventory report to filter SKUs and generate a sorted pivot table.")
+st.write("Upload your inventory report (.csv or .csv.gz) to filter SKUs and generate a sorted pivot table.")
 
-# --- 1. File Uploader ---
-uploaded_file = st.file_uploader("Upload your CSV file", type=["csv"])
+# --- 1. File Uploader (Now accepts .gz files) ---
+uploaded_file = st.file_uploader("Upload your CSV or GZ file", type=["csv", "gz"])
 
 if uploaded_file is not None:
-    # Load the uploaded dataset
-    df = pd.read_csv(uploaded_file)
+    # --- Read the File (Auto-detects gzip) ---
+    if uploaded_file.name.endswith('.gz'):
+        df = pd.read_csv(uploaded_file, compression='gzip')
+    else:
+        df = pd.read_csv(uploaded_file)
     
     # List of SKU IDs to remove
     skus_to_remove = [
@@ -33,6 +36,10 @@ if uploaded_file is not None:
     col1.metric("Original Row Count", len(df))
     col2.metric("New Row Count", len(filtered_df))
     col3.metric("Rows Removed", len(df) - len(filtered_df))
+
+    # --- Quick Diagnostic: Show Stores Found ---
+    unique_stores = filtered_df['fc'].nunique()
+    st.info(f"✅ Successfully found {unique_stores} unique stores in this file.")
 
     # --- 3. Pivot Table Generation & Sorting ---
     cols_to_sum = [
@@ -56,17 +63,15 @@ if uploaded_file is not None:
     # Reorder columns to your requested sequence
     pivot_df = pivot_df[cols_to_sum]
 
-    # --- NEW: SORTING LOGIC ---
-    # We separate the Grand Total row so it doesn't get moved to the top during sorting
+    # --- SORTING LOGIC (Largest to Smallest Unstacked QOH) ---
     main_rows = pivot_df.iloc[:-1].copy() # Everything except Grand Total
     grand_total_row = pivot_df.iloc[-1:].copy() # Only the Grand Total row
 
-    # Sort the stores from Largest to Smallest based on unstacked_qoh
+    # Sort the stores
     main_rows = main_rows.sort_values(by='unstacked_qoh', ascending=False)
 
     # Put them back together with Grand Total at the bottom
     pivot_df = pd.concat([main_rows, grand_total_row])
-    # ---------------------------
 
     # Reset index and rename columns for the final display
     pivot_df = pivot_df.reset_index()
@@ -84,7 +89,9 @@ if uploaded_file is not None:
     st.dataframe(pivot_df, use_container_width=True)
 
     # --- 4. Generate Image for Download ---
-    fig, ax = plt.subplots(figsize=(12, 4)) 
+    # We increased the height dynamically based on the number of stores so they all fit!
+    fig_height = max(4, len(pivot_df) * 0.4) 
+    fig, ax = plt.subplots(figsize=(12, fig_height)) 
     ax.axis('tight')
     ax.axis('off')
 
@@ -103,7 +110,6 @@ if uploaded_file is not None:
         if row == 0:
             cell.set_text_props(weight='bold')
             cell.set_facecolor('#d3d3d3')
-        # Highlight the Grand Total row at the bottom
         if row == len(pivot_df):
             cell.set_text_props(weight='bold')
 
