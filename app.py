@@ -9,11 +9,31 @@ st.title("📦 Inventory Pivot Table Generator")
 st.write("Upload your inventory report to filter SKUs and generate a sorted pivot table.")
 
 # --- 1. File Uploader ---
-uploaded_file = st.file_uploader("Upload your CSV file", type=["csv"])
+# Added support for Excel and compressed formats
+uploaded_file = st.file_uploader(
+    "Upload your file (CSV, Excel, or GZ/ZIP)", 
+    type=["csv", "xlsx", "xls", "gz", "zip"]
+)
 
 if uploaded_file is not None:
-    # Load the uploaded dataset
-    df = pd.read_csv(uploaded_file)
+    # --- Data Loading Logic ---
+    try:
+        file_name = uploaded_file.name.lower()
+        
+        if file_name.endswith(('.xlsx', '.xls')):
+            # Requires 'openpyxl' installed in your environment for .xlsx
+            df = pd.read_excel(uploaded_file)
+        elif file_name.endswith('.gz'):
+            df = pd.read_csv(uploaded_file, compression='gzip')
+        elif file_name.endswith('.zip'):
+            df = pd.read_csv(uploaded_file, compression='zip')
+        else:
+            # Default fallback for standard .csv
+            df = pd.read_csv(uploaded_file)
+            
+    except Exception as e:
+        st.error(f"Error reading the file: {e}")
+        st.stop()
     
     # List of SKU IDs to remove
     skus_to_remove = [
@@ -28,6 +48,11 @@ if uploaded_file is not None:
     st.subheader("Data Processing Summary")
     col1, col2, col3 = st.columns(3)
     
+    # Check if 'SKU ID' exists before filtering to avoid KeyError
+    if 'SKU ID' not in df.columns:
+        st.error("The uploaded file does not contain a 'SKU ID' column.")
+        st.stop()
+        
     filtered_df = df[~df['SKU ID'].isin(skus_to_remove)]
     
     col1.metric("Original Row Count", len(df))
@@ -43,6 +68,12 @@ if uploaded_file is not None:
         'Primary QOH'
     ]
 
+    # Ensure all required columns exist in the dataframe
+    missing_cols = [col for col in cols_to_sum + ['fc'] if col not in df.columns]
+    if missing_cols:
+        st.error(f"Missing required columns in the dataset: {', '.join(missing_cols)}")
+        st.stop()
+
     # Create the base pivot table
     pivot_df = pd.pivot_table(
         filtered_df, 
@@ -56,7 +87,7 @@ if uploaded_file is not None:
     # Reorder columns to your requested sequence
     pivot_df = pivot_df[cols_to_sum]
 
-    # --- NEW: SORTING LOGIC ---
+    # --- SORTING LOGIC ---
     # We separate the Grand Total row so it doesn't get moved to the top during sorting
     main_rows = pivot_df.iloc[:-1].copy() # Everything except Grand Total
     grand_total_row = pivot_df.iloc[-1:].copy() # Only the Grand Total row
